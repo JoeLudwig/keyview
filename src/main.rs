@@ -6,15 +6,16 @@ mod update;
 use axum::{
     Router,
     extract::{
-        State,
+        Request, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::get,
 };
 use serde_json::json;
-use std::{path::PathBuf, sync::Arc, time::Duration, time::SystemTime};
+use std::{net::Ipv4Addr, net::Ipv6Addr, path::PathBuf, sync::Arc, time::Duration, time::SystemTime};
 use steam::Steam;
 use update::Updater;
 
@@ -112,7 +113,8 @@ async fn run() -> Result<(), String> {
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
         .route("/version", get(|| async { update::version() }))
         .route("/ws", get(upgrade))
-        .with_state(App { steam: Arc::new(steam), updater: updater.clone() });
+        .with_state(App { steam: Arc::new(steam), updater: updater.clone() })
+        .layer(middleware::from_fn_with_state(Arc::new(own_names(&host)), check_host));
     loop {
         // Leaving the select drops the listener, which frees the port for the new version.
         let build = tokio::select! {
@@ -144,6 +146,39 @@ async fn listen(host: &str, port: Option<u16>) -> Result<tokio::net::TcpListener
 struct App {
     steam: Arc<Steam>,
     updater: Arc<Updater>,
+}
+
+/// Names this server may be addressed by, besides IP addresses.
+fn own_names(listen_host: &str) -> Vec<String> {
+    let mut names = vec!["localhost".to_string(), listen_host.to_string()];
+    if let Ok(pc) = std::env::var("COMPUTERNAME") {
+        names.push(format!("{pc}.local"));
+        names.push(pc);
+    }
+    names
+}
+
+/// Blocks DNS rebinding: a website can point its own domain at this PC, and the browser then
+/// treats us as part of that site. The Host header still has the site's name, though.
+async fn check_host(State(names): State<Arc<Vec<String>>>, request: Request, next: Next) -> Response {
+    let host = request.headers().get(header::HOST).and_then(|v| v.to_str().ok());
+    if host.is_some_and(|h| host_allowed(h, &names)) {
+        next.run(request).await
+    } else {
+        (StatusCode::FORBIDDEN, "Open keyview by IP address, localhost or this PC's name.").into_response()
+    }
+}
+
+fn host_allowed(host: &str, names: &[String]) -> bool {
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.parse::<u16>().is_ok() => name,
+        _ => host,
+    };
+    // An address can't be rebound; only names can.
+    let ipv6 = name.strip_prefix('[').and_then(|n| n.strip_suffix(']'));
+    name.parse::<Ipv4Addr>().is_ok()
+        || ipv6.is_some_and(|ip| ip.parse::<Ipv6Addr>().is_ok())
+        || names.iter().any(|n| n.eq_ignore_ascii_case(name))
 }
 
 async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(app): State<App>) -> Response {
@@ -262,5 +297,24 @@ impl Watch {
         };
         self.sent = Some(result);
         Some(message.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_own_hosts_are_allowed() {
+        let names = ["localhost", "MyPC", "MyPC.local"].map(String::from);
+        for host in ["127.0.0.1:7878", "192.168.1.5", "[::1]:7878", "[::1]", "localhost:7878", "mypc:7878", "MYPC.local"] {
+            assert!(host_allowed(host, &names), "{host}");
+        }
+        for host in [
+            "", "evil.example:7878", "localhost.evil.example", "mypc.evil.example", "127.0.0.1.evil.example",
+            "127.0.0.1@evil.example", "evil.example#127.0.0.1", "[::1].evil.example",
+        ] {
+            assert!(!host_allowed(host, &names), "{host}");
+        }
     }
 }
