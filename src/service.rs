@@ -3,12 +3,12 @@
 //! This is a per-user startup entry, not a Windows service: it needs no administrator rights,
 //! and runs as the user whose Steam settings it reads.
 
-use crate::DEFAULT_PORT;
+use crate::{DEFAULT_PORT, update};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::os::windows::io::{AsRawHandle, RawHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use winreg::RegKey;
 use winreg::enums::HKEY_CURRENT_USER;
@@ -36,6 +36,9 @@ pub fn install() -> Result<(), String> {
         };
         copy().map_err(|e| format!("Can't install to {}: {e}", target.display()))?;
     }
+    for file in update::leftovers(&target) {
+        let _ = std::fs::remove_file(file);
+    }
 
     // At sign-in, conhost's headless mode is what keeps a console window from showing up.
     let system = std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into());
@@ -44,16 +47,7 @@ pub fn install() -> Result<(), String> {
     run.set_value(NAME, &format!(r#""{conhost}" --headless "{}" --background"#, target.display()))
         .map_err(|e| format!("Can't add the startup entry: {e}"))?;
 
-    // Headless conhost quits when its input and output are redirected, so start this one directly.
-    keep_output_private();
-    Command::new(&target)
-        .arg("--background")
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("Installed, but can't start it: {e}"))?;
+    spawn(&target).map_err(|e| format!("Installed, but can't start it: {e}"))?;
     if !wait_until(answering) {
         return Err("Installed, but it isn't answering. Run keyview without options to see why.".into());
     }
@@ -78,6 +72,9 @@ pub fn remove() -> Result<(), String> {
     }
     let target = target()?;
     stop(&target)?;
+    for file in update::leftovers(&target) {
+        let _ = std::fs::remove_file(file);
+    }
     // A stopped process can hold on to its file for a moment. When run from the installed
     // copy itself this can't succeed, so then just say what is left.
     if target.exists() && !wait_until(|| std::fs::remove_file(&target).is_ok()) {
@@ -90,7 +87,21 @@ pub fn remove() -> Result<(), String> {
     Ok(())
 }
 
-fn target() -> Result<PathBuf, String> {
+/// Starts the installed copy in the background, right now.
+pub fn spawn(target: &Path) -> std::io::Result<Child> {
+    // Headless conhost quits when its input and output are redirected, so don't use that here.
+    keep_output_private();
+    Command::new(target)
+        .arg("--background")
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+/// Where the installed copy lives.
+pub fn target() -> Result<PathBuf, String> {
     let base = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
     Ok(PathBuf::from(base).join(NAME).join("keyview.exe"))
 }

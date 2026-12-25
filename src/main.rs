@@ -1,6 +1,7 @@
 mod games;
 mod service;
 mod steam;
+mod update;
 
 use axum::{
     Router,
@@ -15,6 +16,7 @@ use axum::{
 use serde_json::json;
 use std::{path::PathBuf, sync::Arc, time::Duration, time::SystemTime};
 use steam::Steam;
+use update::Updater;
 
 const USAGE: &str = "keyview - shows the key bindings of your Steam games in a browser
 
@@ -25,8 +27,9 @@ const USAGE: &str = "keyview - shows the key bindings of your Steam games in a b
   --no-browser    don't open the browser
 
   --service         install keyview so that it starts when you sign in to Windows, hidden,
-                    on 0.0.0.0 and port 7878; run it again to update the installed copy
+                    on 0.0.0.0 and port 7878, and keeps itself up to date
   --remove-service  undo --service
+  --version         print the version
 
 --service and --remove-service can't be combined with other options.";
 
@@ -56,6 +59,7 @@ async fn run() -> Result<(), String> {
     let (mut port, mut host, mut steam_dir, mut browser) = (None, "127.0.0.1".to_string(), None, true);
     let mut args = std::env::args().skip(1);
     let alone = args.len() == 1;
+    let mut background = false;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value\n\n{USAGE}"));
         match arg.as_str() {
@@ -70,9 +74,14 @@ async fn run() -> Result<(), String> {
             }
             // How the startup entry runs it. The port is fixed so that bookmarks keep working.
             "--background" => {
+                background = true;
                 host = "0.0.0.0".into();
                 port = Some(DEFAULT_PORT);
                 browser = false;
+            }
+            "--version" => {
+                println!("{}", update::version());
+                return Ok(());
             }
             "--help" | "-h" => {
                 println!("{USAGE}");
@@ -88,17 +97,7 @@ async fn run() -> Result<(), String> {
     };
     println!("Steam: {}", steam.root().display());
 
-    let ports = port.map_or(DEFAULT_PORT..=DEFAULT_PORT + 10, |p| p..=p);
-    let mut bound = Err("no port".to_string());
-    for p in ports {
-        bound = tokio::net::TcpListener::bind((host.as_str(), p))
-            .await
-            .map_err(|e| format!("Can't listen on {host}:{p}: {e}"));
-        if bound.is_ok() {
-            break;
-        }
-    }
-    let listener = bound?;
+    let mut listener = listen(&host, port).await?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let local = if host == "0.0.0.0" { "127.0.0.1" } else { &host };
     let url = format!("http://{local}:{port}/");
@@ -107,14 +106,47 @@ async fn run() -> Result<(), String> {
         let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
     }
 
+    let updater = Arc::new(Updater::new(background));
+    tokio::spawn(updater.clone().run());
     let app = Router::new()
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
+        .route("/version", get(|| async { update::version() }))
         .route("/ws", get(upgrade))
-        .with_state(Arc::new(steam));
-    axum::serve(listener, app).await.map_err(|e| e.to_string())
+        .with_state(App { steam: Arc::new(steam), updater: updater.clone() });
+    loop {
+        // Leaving the select drops the listener, which frees the port for the new version.
+        let build = tokio::select! {
+            r = async { axum::serve(listener, app.clone()).await } => return r.map_err(|e| e.to_string()),
+            build = updater.restart_requested() => build,
+        };
+        if updater.hand_over(build).await {
+            std::process::exit(0);
+        }
+        listener = listen(&host, Some(port)).await?;
+    }
 }
 
-async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(steam): State<Arc<Steam>>) -> Response {
+async fn listen(host: &str, port: Option<u16>) -> Result<tokio::net::TcpListener, String> {
+    let ports = port.map_or(DEFAULT_PORT..=DEFAULT_PORT + 10, |p| p..=p);
+    let mut bound = Err("no port".to_string());
+    for p in ports {
+        bound = tokio::net::TcpListener::bind((host, p))
+            .await
+            .map_err(|e| format!("Can't listen on {host}:{p}: {e}"));
+        if bound.is_ok() {
+            break;
+        }
+    }
+    bound
+}
+
+#[derive(Clone)]
+struct App {
+    steam: Arc<Steam>,
+    updater: Arc<Updater>,
+}
+
+async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(app): State<App>) -> Response {
     // Browsers let any website connect to localhost sockets; only accept our own page.
     let text = |name| headers.get(name).and_then(|v| v.to_str().ok());
     if let Some(origin) = text(header::ORIGIN) {
@@ -123,14 +155,24 @@ async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(steam): State<A
             return StatusCode::FORBIDDEN.into_response();
         }
     }
-    ws.on_upgrade(move |socket| client(socket, steam))
+    ws.on_upgrade(move |socket| client(socket, app))
 }
 
 /// Each client picks its own game, so all state lives in its connection.
-async fn client(mut socket: WebSocket, steam: Arc<Steam>) {
-    let games = json!({ "type": "games", "games": steam.games() }).to_string();
-    if socket.send(Message::text(games)).await.is_err() {
-        return;
+async fn client(mut socket: WebSocket, App { steam, updater }: App) {
+    let mut status = updater.subscribe();
+    let mut hello = vec![
+        json!({ "type": "version", "version": update::version() }),
+        json!({ "type": "games", "games": steam.games() }),
+    ];
+    let current = status.borrow_and_update().clone();
+    if current.sticky {
+        hello.push(json!({ "type": "update", "busy": false, "message": current.message }));
+    }
+    for message in hello {
+        if socket.send(Message::text(message.to_string())).await.is_err() {
+            return;
+        }
     }
     let mut watch: Option<Watch> = None;
     let mut timer = tokio::time::interval(POLL);
@@ -144,10 +186,22 @@ async fn client(mut socket: WebSocket, steam: Arc<Steam>) {
                         watch = u32::try_from(id).ok().and_then(games::find).map(Watch::new);
                         timer.reset_immediately();
                     }
+                    if request["update"] == true {
+                        let updater = updater.clone();
+                        tokio::spawn(async move { updater.update(true).await });
+                    }
                 }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 Some(Ok(_)) => {}
             },
+            _ = status.changed() => {
+                let now = status.borrow_and_update().clone();
+                let message = json!({ "type": "update", "busy": now.busy, "message": now.message });
+                // On a restart, hang up so that the page reconnects to the new version.
+                if socket.send(Message::text(message.to_string())).await.is_err() || now.restart.is_some() {
+                    return;
+                }
+            }
             _ = timer.tick() => {
                 if let Some(update) = watch.as_mut().and_then(|w| w.poll(&steam))
                     && socket.send(Message::text(update)).await.is_err() {

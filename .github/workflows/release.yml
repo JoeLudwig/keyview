@@ -1,0 +1,35 @@
+# Every push to `rel` becomes a release, which installed copies of keyview then update to.
+name: Release
+
+on:
+  push:
+    branches: [rel]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      # The updater compares this number. GitHub counts it per workflow file, so renaming
+      # this file would start over at 1 and stop installed copies from updating.
+      KEYVIEW_BUILD: ${{ github.run_number }}
+      TAG: v0.1.${{ github.run_number }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Check that it runs
+        run: test "v$(target/release/keyview.exe --version)" = "$TAG"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" target/release/keyview.exe --target "$GITHUB_SHA" --latest --generate-notes
