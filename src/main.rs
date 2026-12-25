@@ -337,7 +337,7 @@ struct Watch {
     game: &'static dyn games::Game,
     seen: Option<Stamp>,
     failures: u32,
-    sent: Option<Result<games::Bindings, String>>,
+    sent: Option<Result<games::Bindings, games::LoadError>>,
 }
 
 impl Watch {
@@ -377,7 +377,10 @@ impl Watch {
         let app_id = self.game.app_id();
         let message = match &result {
             Ok(b) => json!({ "type": "bindings", "app_id": app_id, "data": b }),
-            Err(e) => json!({ "type": "error", "app_id": app_id, "message": e }),
+            Err(e) => {
+                eprintln!("{}", e.detail);
+                json!({ "type": "error", "app_id": app_id, "message": e.message })
+            }
         };
         self.sent = Some(result);
         Some(message.to_string())

@@ -11,7 +11,15 @@ pub trait Game: Sync {
     /// Files whose change should trigger a reload. Called repeatedly, so files that appear
     /// later are picked up.
     fn files(&self, steam: &Steam) -> Vec<PathBuf>;
-    fn load(&self, steam: &Steam) -> Result<Bindings, String>;
+    fn load(&self, steam: &Steam) -> Result<Bindings, LoadError>;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadError {
+    /// Shown to everyone who has the page open, so no paths: they contain account names and ids.
+    pub message: String,
+    /// Only printed on this PC.
+    pub detail: String,
 }
 
 static ALL: &[&dyn Game] = &[&enshrouded::Enshrouded];

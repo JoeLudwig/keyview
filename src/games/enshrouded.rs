@@ -1,4 +1,4 @@
-use super::{Binding, Bindings, Game};
+use super::{Binding, Bindings, Game, LoadError};
 use crate::steam::Steam;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ impl Game for Enshrouded {
         steam.user_files(self.app_id(), "remote/user_settings.json")
     }
 
-    fn load(&self, steam: &Steam) -> Result<Bindings, String> {
+    fn load(&self, steam: &Steam) -> Result<Bindings, LoadError> {
         // With several accounts, the one that changed settings last is the one playing.
         let newest = self
             .files(steam)
@@ -28,8 +28,12 @@ impl Game for Enshrouded {
             b.notes.push("No Enshrouded settings file found yet; showing the game's defaults.".into());
             return Ok(b);
         };
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let json = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let error = |message: &str, e: &dyn std::fmt::Display| LoadError {
+            message: message.into(),
+            detail: format!("{}: {e}", path.display()),
+        };
+        let text = std::fs::read_to_string(&path).map_err(|e| error("the settings file can't be read.", &e))?;
+        let json = serde_json::from_str(&text).map_err(|e| error("the settings file is damaged.", &e))?;
         Ok(parse(&json))
     }
 }
@@ -197,6 +201,24 @@ mod tests {
 
     fn get<'a>(b: &'a Bindings, id: &str) -> &'a Binding {
         b.bindings.iter().find(|b| b.id == id).unwrap()
+    }
+
+    #[test]
+    fn errors_only_reveal_the_path_locally() {
+        let root = std::env::temp_dir().join(format!("keyview-test-{}", std::process::id()));
+        let folder = root.join("userdata/987654/1203620/remote");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        let steam = Steam::at(root.clone()).unwrap();
+        let errors = [&b"{ not json"[..], &b"\xff\xfe"[..]].map(|content| {
+            std::fs::write(folder.join("user_settings.json"), content).unwrap();
+            Enshrouded.load(&steam).unwrap_err()
+        });
+        std::fs::remove_dir_all(&root).unwrap();
+        for e in errors {
+            assert!(e.detail.contains("987654"), "{e:?}");
+            assert!(!e.message.contains("987654") && !e.message.contains(['/', '\\']), "{e:?}");
+        }
     }
 
     #[test]
