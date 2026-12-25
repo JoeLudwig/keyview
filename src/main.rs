@@ -1,0 +1,212 @@
+mod games;
+mod service;
+mod steam;
+
+use axum::{
+    Router,
+    extract::{
+        State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse, Response},
+    routing::get,
+};
+use serde_json::json;
+use std::{path::PathBuf, sync::Arc, time::Duration, time::SystemTime};
+use steam::Steam;
+
+const USAGE: &str = "keyview - shows the key bindings of your Steam games in a browser
+
+  --port <n>      port to listen on (default 7878, or the next free one)
+  --host <addr>   address to listen on (default 127.0.0.1; use 0.0.0.0 to allow
+                  other devices on your network, such as a tablet)
+  --steam <dir>   Steam folder (default: found through the registry)
+  --no-browser    don't open the browser
+
+  --service         install keyview so that it starts when you sign in to Windows, hidden,
+                    on 0.0.0.0 and port 7878; run it again to update the installed copy
+  --remove-service  undo --service
+
+--service and --remove-service can't be combined with other options.";
+
+const DEFAULT_PORT: u16 = 7878;
+
+/// How often the selected game's files are checked. Polling a few timestamps costs nothing
+/// measurable and, unlike change notifications, can't miss files that get replaced or created.
+const POLL: Duration = Duration::from_millis(500);
+/// A file that stays unreadable for this many polls is an error, not a write in progress.
+const ERROR_AFTER: u32 = 4;
+
+#[tokio::main]
+async fn main() {
+    if let Err(e) = run().await {
+        eprintln!("{e}");
+        if std::env::args().any(|a| a == "--background") {
+            std::process::exit(1);
+        }
+        // When double-clicked, the window would close before the message can be read.
+        eprintln!("\nPress Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), String> {
+    let (mut port, mut host, mut steam_dir, mut browser) = (None, "127.0.0.1".to_string(), None, true);
+    let mut args = std::env::args().skip(1);
+    let alone = args.len() == 1;
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or(format!("{arg} needs a value\n\n{USAGE}"));
+        match arg.as_str() {
+            "--port" => port = Some(value()?.parse::<u16>().map_err(|e| format!("--port: {e}"))?),
+            "--host" => host = value()?,
+            "--steam" => steam_dir = Some(PathBuf::from(value()?)),
+            "--no-browser" => browser = false,
+            "--service" if alone => return service::install(),
+            "--remove-service" if alone => return service::remove(),
+            "--service" | "--remove-service" => {
+                return Err(format!("{arg} can't be combined with other options"));
+            }
+            // How the startup entry runs it. The port is fixed so that bookmarks keep working.
+            "--background" => {
+                host = "0.0.0.0".into();
+                port = Some(DEFAULT_PORT);
+                browser = false;
+            }
+            "--help" | "-h" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            _ => return Err(format!("Unknown option {arg}\n\n{USAGE}")),
+        }
+    }
+
+    let steam = match steam_dir {
+        Some(dir) => Steam::at(dir).ok_or("--steam: that folder has no steamapps folder in it")?,
+        None => Steam::locate().ok_or("Steam was not found. Use --steam <dir> to point to it.")?,
+    };
+    println!("Steam: {}", steam.root().display());
+
+    let ports = port.map_or(DEFAULT_PORT..=DEFAULT_PORT + 10, |p| p..=p);
+    let mut bound = Err("no port".to_string());
+    for p in ports {
+        bound = tokio::net::TcpListener::bind((host.as_str(), p))
+            .await
+            .map_err(|e| format!("Can't listen on {host}:{p}: {e}"));
+        if bound.is_ok() {
+            break;
+        }
+    }
+    let listener = bound?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let local = if host == "0.0.0.0" { "127.0.0.1" } else { &host };
+    let url = format!("http://{local}:{port}/");
+    println!("keyview is running at {url}\nClose this window to stop it.");
+    if browser {
+        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
+    }
+
+    let app = Router::new()
+        .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
+        .route("/ws", get(upgrade))
+        .with_state(Arc::new(steam));
+    axum::serve(listener, app).await.map_err(|e| e.to_string())
+}
+
+async fn upgrade(ws: WebSocketUpgrade, headers: HeaderMap, State(steam): State<Arc<Steam>>) -> Response {
+    // Browsers let any website connect to localhost sockets; only accept our own page.
+    let text = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    if let Some(origin) = text(header::ORIGIN) {
+        let origin_host = origin.split_once("://").map(|(_, host)| host);
+        if origin_host != text(header::HOST) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    ws.on_upgrade(move |socket| client(socket, steam))
+}
+
+/// Each client picks its own game, so all state lives in its connection.
+async fn client(mut socket: WebSocket, steam: Arc<Steam>) {
+    let games = json!({ "type": "games", "games": steam.games() }).to_string();
+    if socket.send(Message::text(games)).await.is_err() {
+        return;
+    }
+    let mut watch: Option<Watch> = None;
+    let mut timer = tokio::time::interval(POLL);
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            message = socket.recv() => match message {
+                Some(Ok(Message::Text(text))) => {
+                    let request: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+                    if let Some(id) = request["select"].as_u64() {
+                        watch = u32::try_from(id).ok().and_then(games::find).map(Watch::new);
+                        timer.reset_immediately();
+                    }
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => {}
+            },
+            _ = timer.tick() => {
+                if let Some(update) = watch.as_mut().and_then(|w| w.poll(&steam))
+                    && socket.send(Message::text(update)).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+type Stamp = Vec<(PathBuf, Option<SystemTime>, u64)>;
+
+struct Watch {
+    game: &'static dyn games::Game,
+    seen: Option<Stamp>,
+    failures: u32,
+    sent: Option<Result<games::Bindings, String>>,
+}
+
+impl Watch {
+    fn new(game: &'static dyn games::Game) -> Watch {
+        Watch { game, seen: None, failures: 0, sent: None }
+    }
+
+    /// Returns a message for the client if the bindings changed.
+    fn poll(&mut self, steam: &Steam) -> Option<String> {
+        let stamp: Stamp = self
+            .game
+            .files(steam)
+            .into_iter()
+            .map(|p| {
+                let meta = p.metadata().ok();
+                let modified = meta.as_ref().and_then(|m| m.modified().ok());
+                (p, modified, meta.map_or(0, |m| m.len()))
+            })
+            .collect();
+        if self.seen.as_ref() == Some(&stamp) {
+            return None;
+        }
+        let result = self.game.load(steam);
+        if result.is_err() {
+            // Possibly caught mid-write: leave `seen` alone so the next poll tries again.
+            self.failures += 1;
+            if self.failures < ERROR_AFTER {
+                return None;
+            }
+        } else {
+            self.failures = 0;
+            self.seen = Some(stamp);
+        }
+        if self.sent.as_ref() == Some(&result) {
+            return None;
+        }
+        let app_id = self.game.app_id();
+        let message = match &result {
+            Ok(b) => json!({ "type": "bindings", "app_id": app_id, "data": b }),
+            Err(e) => json!({ "type": "error", "app_id": app_id, "message": e }),
+        };
+        self.sent = Some(result);
+        Some(message.to_string())
+    }
+}

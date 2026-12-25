@@ -1,0 +1,177 @@
+# Enshrouded 1.0 keyboard & mouse defaults ("Preset A").
+#
+# The game only writes *changed* bindings to user_settings.json, so the defaults have to be
+# shipped here. Source: https://allthings.how/enshrouded-1-0-controls-and-default-keybinds/
+# (Oct 2026). If a game patch changes a default, edit this file.
+#
+# [group | json array in user_settings.json | section]
+# action id | label | binding 1 | binding 2 | modality
+# Action ids and key names are the game's own. "?" = default not known.
+
+[Gameplay | gameplay | Movement]
+MovementUp | Move Forward | W | Up | Press
+MovementDown | Move Backward | S | Down | Press
+MovementLeft | Move Left | A | Left | Press
+MovementRight | Move Right | D | Right | Press
+Jump | Jump | Space | | Contextual
+Glider | Glider | Space | | Press
+Sprint | Sprint | LeftShift | | Press
+Walk | Slow Walk | U | | Press
+Sneak | Sneak | C | | Press
+HeadDive | Headfirst Dive | C | | Press
+SwimStartDiving | Start Diving | C | | Press
+DiveAscend | Swim Up | Space | | Press
+DiveDescend | Swim Down | C | | Press
+
+[Gameplay | gameplay | Basic Actions]
+MainhandAction | Use Item / Build | MouseLeft | | Contextual
+ContextualAction | Contextual Action | E | | Contextual
+DropItem | Drop Item | R | | Press
+LootTakeAll | Take All | F | | Press
+ShowEmoteWheel | Emote Menu | X | | Press
+CancelAction | Cancel | MouseRight | | Press
+ShowTutorial | Show Tutorial | LeftAlt+F1 | | Press
+SongSelectOpen | Select Song | MouseRight | | Press
+SongSelectNext | Next Song | WheelDown | | Press
+SongSelectPrevious | Previous Song | WheelUp | | Press
+VoiceOverPlayback | Pause/Resume Audio Player | L | | Press
+VoiceChatPushToTalk | Push To Talk | P | | Press
+
+[Gameplay | gameplay | Combat]
+Block | Block and Parry | MouseRight | | Press
+Evade | Evade | LeftControl | | Press
+SpecialAbility | Special Ability | R | | Contextual
+RangedCombatArm | Ready Ranged Weapon | Q | | Press
+RangedCombatShoot | Fire Ranged Weapon | | | Contextual
+AmmunitionSelectPrevious | Previous Ammo | WheelUp | | Press
+AmmunitionSelectNext | Next Ammo | WheelDown | | Press
+LockCombatTarget | Lock On Target | Tab | MouseMiddle | Press
+CombatTargetSelect1dLeft | Cycle Target Left (one axis) | F+WheelDown | | Press
+CombatTargetSelect1dRight | Cycle Target Right (one axis) | F+WheelUp | | Press
+CombatTargetSelect2dLeft | Cycle Target Left | MouseMoveLeft | | Press
+CombatTargetSelect2dRight | Cycle Target Right | MouseMoveRight | | Press
+CombatTargetSelect2dUp | Cycle Target Up | MouseMoveUp | | Press
+CombatTargetSelect2dDown | Cycle Target Down | MouseMoveDown | | Press
+
+[Gameplay | gameplay | Action Bar]
+QuickUse0 | Slot 1 | Number1 | | Contextual
+QuickUse1 | Slot 2 | Number2 | | Contextual
+QuickUse2 | Slot 3 | Number3 | | Contextual
+QuickUse3 | Slot 4 | Number4 | | Contextual
+QuickUse4 | Slot 5 | Number5 | | Contextual
+QuickUse5 | Slot 6 | Number6 | | Contextual
+QuickUse6 | Slot 7 | Number7 | | Contextual
+QuickUse7 | Slot 8 | Number8 | | Contextual
+ActionbarSwapPage | Action Bar Switch | LeftAlt | | Release
+ActionbarPreviousSlot | Previous Slot / Shape | WheelUp | | Press
+ActionbarNextSlot | Next Slot / Shape | WheelDown | | Press
+ShowActionbarWheel | Quick Item Wheel | | | Press
+
+[Gameplay | gameplay | Camera]
+CameraZoomIn | Zoom In | PageUp | Z+WheelUp | Press
+CameraZoomOut | Zoom Out | PageDown | Z+WheelDown | Press
+
+[Gameplay | gameplay | User Interface]
+UiSystemMenu | System Menu | Escape | | Press
+UiInGameMenu | Inventory (Most Recent Tab) | I | | Press
+UiCrafting | Crafting | V | | Press
+UiBackpack | Backpack | B | | Press
+UiCharacter | Character | N | | Press
+UiMap | World Map | M | | Press
+UiSkills | Skills | H | | Press
+UiJournal | Journal | J | | Press
+UiSocial | Social | O | | Press
+UiJumpToNotification | Open Notification | | | Press
+UiTextChat | Open Text Chat | Return | KeyPad_Enter | Press
+UiUserFeedback | Feedback | F1 | | Press
+
+[Building | gameplay | Building Mode]
+UiBuildingMenu | Construction Hammer Menu | Tab | | Press
+SecondaryBuildingAction | Dismantle / Remove | MouseRight | | Press
+BuildingUndo | Undo Build Action | Y | | Press
+BuildingSnapping | Use Snapping | X | | Press
+BuildingModeFirstPerson | First Person Mode | Z | | Tap
+BuildingModeFly | Fly Mode | Z+Space | | Press
+BuildingModeFlyHorizonLock | Fly Mode Horizon Lock | ? | | Press
+
+[Building | gameplay | Shapes & Materials]
+QuickUse8 | Shape Slot 9 | Number9 | | Press
+QuickUse9 | Shape Slot 10 | Number0 | | Press
+BlueprintPageSelectPrevious | Previous Category | LeftAlt+WheelUp | | Press
+BlueprintPageSelectNext | Next Category | LeftAlt+WheelDown | | Press
+BlueprintMaterialSelectPrevious | Previous Material | LeftControl+WheelUp | | Press
+BlueprintMaterialSelectNext | Next Material | LeftControl+WheelDown | | Press
+BlueprintMaterialSelectFromCrosshair | Sample Material | F | MouseMiddle | Press
+BlueprintMaterialCycleSorting | Change Sort Order | LeftControl+R | | Press
+UiBuildingMaterialCatalog | Material Catalog | LeftControl+MouseRight | | Press
+
+[Building | gameplay | Rotate & Tilt]
+BuildingRotateLittleClockwise | Rotate | R+WheelDown | | Press
+BuildingRotateLittleCounterClockwise | Rotate Back | R+WheelUp | | Press
+BuildingRotateFarClockwise | Rotate 90° | R | | Tap
+BuildingRotateFarCounterClockwise | Rotate -90° | | | Press
+BuildingTiltLeft | Tilt Left | T+WheelUp | | Press
+BuildingTiltRight | Tilt Right | T+WheelDown | | Press
+BuildingTiltForward | Tilt Forward | G+WheelDown | | Press
+BuildingTiltBackward | Tilt Backward | G+WheelUp | | Press
+BuildingDetailRotationMode | Finetune Rotation | R+MouseRight | | Press
+
+[Building | gameplay | Position & Scale]
+BuildingOffsetIncrease | Raise | Q+WheelUp | | Press
+BuildingOffsetDecrease | Sink | Q+WheelDown | | Press
+BlueprintDistanceIncrease | Shift Forward | Q+WheelUp | | Press
+BlueprintDistanceDecrease | Shift Backward | Q+WheelDown | | Press
+BuildingDetailTranslationMode | Finetune Position | Q+MouseRight | | Press
+BuildingScaleIncrease | Scale Up | G+WheelUp | | Press
+BuildingScaleDecrease | Scale Down | G+WheelDown | | Press
+
+[Menus | ui | General]
+Confirm | Confirm | Space | Return | Press
+Back | Back | Escape | MouseButton4 | Press
+Up | Up | Up | W | Press
+Down | Down | Down | S | Press
+Left | Left | Left | A | Press
+Right | Right | Right | D | Press
+SecondaryAction | Secondary Action | F | | Press
+TertiaryAction | Tertiary Action | R | | Press
+PreviousTab | Previous Tab | Q | | Press
+NextTab | Next Tab | E | | Press
+PageContentScrollBackward | Scroll Up | PageUp | WheelUp | Press
+PageContentScrollForward | Scroll Down | PageDown | WheelDown | Press
+ShowTutorial | Show Tutorial | F1 | | Press
+ZoomIn | Zoom In (map, skills) | WheelUp | | Press
+ZoomOut | Zoom Out (map, skills) | WheelDown | | Press
+DeleteSaveData | Delete Save Data | Delete | | Press
+
+[Menus | ui | Items]
+ItemActionsMenu | Actions | MouseRight | | Press
+ItemDeleteInBackpack | Delete | Delete | | Press
+GrabItemEntireStack | Move | MouseLeft | | Contextual
+ItemQuickMoveActionbarBackpack | Move: Action Bar / Backpack | LeftControl+MouseLeft | | Tap
+ItemViewerVisibilityToggle | Compare Equipment | C | | Press
+ContentViewerPageNext | Item Viewer: Next Tab | LeftShift+D | | Press
+ContentViewerPagePrevious | Item Viewer: Previous Tab | LeftShift+A | | Press
+SortBackpack | Sort Inventory | G | | Press
+SplitStackAdjustMin | Split Stack: Min | Q | | Press
+SplitStackAdjustHalf | Split Stack: 50% | X | | Press
+SplitStackAdjustMax | Split Stack: Max | E | | Press
+
+[Menus | ui | Storage]
+ItemQuickMoveOtherInventory | Move: Character / Storage | LeftShift+MouseLeft | | Tap
+StorageRefillStacks | Refill Stacks | F | | Tap
+StorageTakeAll | Take All | F | | Hold
+StorageDepositStacks | Deposit Stacks | R | | Tap
+StorageDepositAll | Deposit All | R | | Hold
+SortStorage | Sort Storage | T | | Press
+StorageToggleAreaDeposit | Toggle Quick Stacking | | | Press
+
+[Menus | ui | Map, Journal & Crafting]
+MapMarkerLocatorSidebar | Map: Feats of the Flame | Number1 | | Press
+MapFilterSidebar | Map: Filter Markers | Number2 | | Press
+MapSnapToPlayer | Map: Recenter | C | | Press
+TogglePersonalProgressionMode | Journal: Personal Progression | X | | Press
+JournalGoToReferencedJournalPage | Journal: View Referenced Quest | C | | Press
+VoiceoverPause | Journal: Pause/Resume Audio | L | | Press
+VoiceoverToggleNavigation | Journal: Audio Navigation | T | | Press
+CraftMultiple | Craft x10 | LeftShift+Space | | Press
+ToggleMaterialSelection | Toggle Material Selection | T | | Press
